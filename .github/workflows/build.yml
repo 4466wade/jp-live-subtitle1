@@ -1,4 +1,4 @@
-name: Build Offline JP Subtitle APK
+name: Build Offline JP Subtitle v2 APK
 
 on:
   push:
@@ -13,12 +13,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project files
+      - name: Unzip v2 project files
         run: |
           mkdir -p work
-          for f in *.zip; do
-            unzip -q -o "$f" -d work
-          done
+          if ls *v2*.zip >/dev/null 2>&1; then
+            TARGET_ZIP=$(ls *v2*.zip | head -n 1)
+          else
+            TARGET_ZIP=$(ls *.zip | head -n 1)
+          fi
+          echo "Unzipping $TARGET_ZIP"
+          unzip -q -o "$TARGET_ZIP" -d work
           PROJ_DIR=$(dirname "$(find work -name settings.gradle.kts | head -n 1)")
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
           echo "Found project at: $PROJ_DIR"
@@ -40,14 +44,27 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Download Offline Japanese Vosk Model
+      - name: Download Sherpa-ONNX AAR and Models (SenseVoice + Silero VAD)
         run: |
+          command -v bzip2 >/dev/null || (sudo apt-get update && sudo apt-get install -y bzip2)
           cd "$PROJ_DIR"
-          mkdir -p app/src/main/assets
-          curl -fL "https://alphacephei.com/vosk/models/vosk-model-small-ja-0.22.zip" -o model.zip
-          unzip -q model.zip -d app/src/main/assets/
-          mv app/src/main/assets/vosk-model-small-ja-0.22 app/src/main/assets/model-ja
-          rm model.zip
+          mkdir -p app/libs app/src/main/assets/sense-voice app/src/main/assets/vad
+
+          curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar" \
+            -o app/libs/sherpa-onnx-1.12.21.aar
+
+          curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx" \
+            -o app/src/main/assets/vad/silero_vad.onnx
+
+          curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2" \
+            -o sense-voice.tar.bz2
+          mkdir -p sv_tmp
+          tar -xjf sense-voice.tar.bz2 -C sv_tmp
+          cp "$(find sv_tmp -name 'model.int8.onnx' | head -n 1)" app/src/main/assets/sense-voice/model.int8.onnx
+          cp "$(find sv_tmp -name 'tokens.txt' | head -n 1)" app/src/main/assets/sense-voice/tokens.txt
+          rm -rf sense-voice.tar.bz2 sv_tmp
+
+          ls -lh app/libs/ app/src/main/assets/vad/ app/src/main/assets/sense-voice/
 
       - name: Build Debug APK
         run: |
@@ -57,6 +74,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JP-Live-Subtitle-APK
+          name: JP-Live-Subtitle-v2-APK
           path: work/**/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
