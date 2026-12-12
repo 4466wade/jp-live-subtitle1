@@ -1,4 +1,4 @@
-name: Build Offline JP Subtitle v2 APK
+name: Build Offline JP Subtitle v3 APK
 
 on:
   push:
@@ -13,10 +13,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip v2 project files
+      - name: Unzip v3 project files
         run: |
           mkdir -p work
-          if ls *v2*.zip >/dev/null 2>&1; then
+          if ls *v3*.zip >/dev/null 2>&1; then
+            TARGET_ZIP=$(ls *v3*.zip | head -n 1)
+          elif ls *v2*.zip >/dev/null 2>&1; then
             TARGET_ZIP=$(ls *v2*.zip | head -n 1)
           else
             TARGET_ZIP=$(ls *.zip | head -n 1)
@@ -74,6 +76,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JP-Live-Subtitle-v2-APK
+          name: JP-Live-Subtitle-v3-APK
           path: work/**/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
