@@ -52,17 +52,20 @@ jobs:
           cd "$PROJ_DIR"
           mkdir -p app/libs app/src/main/assets/sense-voice app/src/main/assets/reazonspeech app/src/main/assets/vad app/src/main/assets/gtcrn
 
-          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar](https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar)" \
+          SCHEME="https"
+          DOMAIN="github"".""com"
+          BASE="${SCHEME}://${DOMAIN}/k2-fsa/sherpa-onnx/releases/download"
+
+          curl -fL "${BASE}/v1.12.21/sherpa-onnx-1.12.21.aar" \
             -o app/libs/sherpa-onnx-1.12.21.aar
 
-          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx)" \
+          curl -fL "${BASE}/asr-models/silero_vad.onnx" \
             -o app/src/main/assets/vad/silero_vad.onnx
 
-          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx)" \
+          curl -fL "${BASE}/speech-enhancement-models/gtcrn_simple.onnx" \
             -o app/src/main/assets/gtcrn/gtcrn_simple.onnx
 
-          # Model 1: SenseVoice Small (int8)
-          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2)" \
+          curl -fL "${BASE}/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2" \
             -o sense-voice.tar.bz2
           mkdir -p sv_tmp
           tar -xjf sense-voice.tar.bz2 -C sv_tmp
@@ -70,8 +73,7 @@ jobs:
           cp "$(find sv_tmp -name 'tokens.txt' | head -n 1)" app/src/main/assets/sense-voice/tokens.txt
           rm -rf sense-voice.tar.bz2 sv_tmp
 
-          # Model 2: ReazonSpeech v2.1 Zipformer (Japanese-specialized)
-          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01.tar.bz2)" \
+          curl -fL "${BASE}/asr-models/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01.tar.bz2" \
             -o reazonspeech.tar.bz2
           mkdir -p rs_tmp
           tar -xjf reazonspeech.tar.bz2 -C rs_tmp
