@@ -1,4 +1,4 @@
-name: Build Offline JP Subtitle v3 APK
+name: Build Offline+Cloud JP Subtitle v4 APK
 
 on:
   push:
@@ -13,13 +13,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip v3 project files
+      - name: Unzip v4 project files
         run: |
           mkdir -p work
-          if ls *v3*.zip >/dev/null 2>&1; then
+          if ls *v4*.zip >/dev/null 2>&1; then
+            TARGET_ZIP=$(ls *v4*.zip | head -n 1)
+          elif ls *v3*.zip >/dev/null 2>&1; then
             TARGET_ZIP=$(ls *v3*.zip | head -n 1)
-          elif ls *v2*.zip >/dev/null 2>&1; then
-            TARGET_ZIP=$(ls *v2*.zip | head -n 1)
           else
             TARGET_ZIP=$(ls *.zip | head -n 1)
           fi
@@ -46,19 +46,23 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Download Sherpa-ONNX AAR and Models (SenseVoice + Silero VAD)
+      - name: Download Sherpa-ONNX AAR and Models (SenseVoice + ReazonSpeech + GTCRN + Silero VAD)
         run: |
           command -v bzip2 >/dev/null || (sudo apt-get update && sudo apt-get install -y bzip2)
           cd "$PROJ_DIR"
-          mkdir -p app/libs app/src/main/assets/sense-voice app/src/main/assets/vad
+          mkdir -p app/libs app/src/main/assets/sense-voice app/src/main/assets/reazonspeech app/src/main/assets/vad app/src/main/assets/gtcrn
 
-          curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar" \
+          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar](https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.21/sherpa-onnx-1.12.21.aar)" \
             -o app/libs/sherpa-onnx-1.12.21.aar
 
-          curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx" \
+          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx)" \
             -o app/src/main/assets/vad/silero_vad.onnx
 
-          curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2" \
+          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/gtcrn_simple.onnx)" \
+            -o app/src/main/assets/gtcrn/gtcrn_simple.onnx
+
+          # Model 1: SenseVoice Small (int8)
+          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2)" \
             -o sense-voice.tar.bz2
           mkdir -p sv_tmp
           tar -xjf sense-voice.tar.bz2 -C sv_tmp
@@ -66,7 +70,28 @@ jobs:
           cp "$(find sv_tmp -name 'tokens.txt' | head -n 1)" app/src/main/assets/sense-voice/tokens.txt
           rm -rf sense-voice.tar.bz2 sv_tmp
 
-          ls -lh app/libs/ app/src/main/assets/vad/ app/src/main/assets/sense-voice/
+          # Model 2: ReazonSpeech v2.1 Zipformer (Japanese-specialized)
+          curl -fL "[https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01.tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01.tar.bz2)" \
+            -o reazonspeech.tar.bz2
+          mkdir -p rs_tmp
+          tar -xjf reazonspeech.tar.bz2 -C rs_tmp
+
+          ENC_FILE=$(find rs_tmp -name 'encoder*.int8.onnx' | head -n 1)
+          [ -z "$ENC_FILE" ] && ENC_FILE=$(find rs_tmp -name 'encoder*.onnx' | head -n 1)
+          cp "$ENC_FILE" app/src/main/assets/reazonspeech/encoder.int8.onnx
+
+          DEC_FILE=$(find rs_tmp -name 'decoder*.onnx' ! -name '*.int8.onnx' | head -n 1)
+          [ -z "$DEC_FILE" ] && DEC_FILE=$(find rs_tmp -name 'decoder*.int8.onnx' | head -n 1)
+          cp "$DEC_FILE" app/src/main/assets/reazonspeech/decoder.onnx
+
+          JOIN_FILE=$(find rs_tmp -name 'joiner*.int8.onnx' | head -n 1)
+          [ -z "$JOIN_FILE" ] && JOIN_FILE=$(find rs_tmp -name 'joiner*.onnx' | head -n 1)
+          cp "$JOIN_FILE" app/src/main/assets/reazonspeech/joiner.int8.onnx
+
+          cp "$(find rs_tmp -name 'tokens.txt' | head -n 1)" app/src/main/assets/reazonspeech/tokens.txt
+          rm -rf reazonspeech.tar.bz2 rs_tmp
+
+          ls -lh app/libs/ app/src/main/assets/vad/ app/src/main/assets/gtcrn/ app/src/main/assets/sense-voice/ app/src/main/assets/reazonspeech/
 
       - name: Build Debug APK
         run: |
@@ -76,6 +101,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JP-Live-Subtitle-v3-APK
+          name: JP-Live-Subtitle-v4-APK
           path: work/**/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
