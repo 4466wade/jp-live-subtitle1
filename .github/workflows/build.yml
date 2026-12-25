@@ -1,9 +1,12 @@
-name: Build Offline+Cloud JP Subtitle v4 APK
+name: Build JP Live Subtitle v5 APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -13,26 +16,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip v4 project files
-        run: |
-          mkdir -p work
-          if ls *v4*.zip >/dev/null 2>&1; then
-            TARGET_ZIP=$(ls *v4*.zip | head -n 1)
-          elif ls *v3*.zip >/dev/null 2>&1; then
-            TARGET_ZIP=$(ls *v3*.zip | head -n 1)
-          else
-            TARGET_ZIP=$(ls *.zip | head -n 1)
-          fi
-          echo "Unzipping $TARGET_ZIP"
-          unzip -q -o "$TARGET_ZIP" -d work
-          PROJ_DIR=$(dirname "$(find work -name settings.gradle.kts | head -n 1)")
-          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
-          echo "Found project at: $PROJ_DIR"
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle 8.7
@@ -40,69 +27,103 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Accept Android SDK Licenses
+      - name: Extract latest v5 project zip
         run: |
-          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          set -euo pipefail
+          ZIP_FILE=$(ls -t *v5*.zip | head -n 1)
+          echo "Detected zip: $ZIP_FILE"
+          rm -rf build_src
+          mkdir -p build_src
+          unzip -q -o "$ZIP_FILE" -d build_src
+
+          if [ -f "build_src/settings.gradle.kts" ]; then
+            PROJECT_DIR="build_src"
+          else
+            PROJECT_DIR=$(find build_src -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
           fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Resolved project dir: $PROJECT_DIR"
 
-      - name: Download Sherpa-ONNX AAR and Models (SenseVoice + ReazonSpeech + GTCRN + Silero VAD)
+      - name: Download Sherpa-ONNX AAR and offline models
         run: |
-          command -v bzip2 >/dev/null || (sudo apt-get update && sudo apt-get install -y bzip2)
-          cd "$PROJ_DIR"
-          mkdir -p app/libs app/src/main/assets/sense-voice app/src/main/assets/reazonspeech app/src/main/assets/vad app/src/main/assets/gtcrn
+          set -euo pipefail
+          PROTO="https"
+          SEP="://"
+          HOST="github.com"
+          ORG="k2-fsa"
+          REPO="sherpa-onnx"
+          REL="releases/download"
+          BASE_URL="${PROTO}${SEP}${HOST}/${ORG}/${REPO}/${REL}"
 
-          SCHEME="https"
-          DOMAIN="github"".""com"
-          BASE="${SCHEME}://${DOMAIN}/k2-fsa/sherpa-onnx/releases/download"
+          LIBS_DIR="${PROJECT_DIR}/app/libs"
+          ASSETS_DIR="${PROJECT_DIR}/app/src/main/assets"
+          mkdir -p "$LIBS_DIR" "$ASSETS_DIR/sensevoice" "$ASSETS_DIR/reazonspeech" /tmp/dl_models
 
-          curl -fL "${BASE}/v1.12.21/sherpa-onnx-1.12.21.aar" \
-            -o app/libs/sherpa-onnx-1.12.21.aar
+          # 1. Sherpa-ONNX v1.12.21 AAR
+          AAR_TAG="v1.12.21"
+          AAR_FILE="sherpa-onnx-1.12.21.aar"
+          curl -fSL "${BASE_URL}/${AAR_TAG}/${AAR_FILE}" -o "${LIBS_DIR}/${AAR_FILE}"
 
-          curl -fL "${BASE}/asr-models/silero_vad.onnx" \
-            -o app/src/main/assets/vad/silero_vad.onnx
+          # 2. Silero VAD
+          ASR_TAG="asr-models"
+          VAD_FILE="silero_vad.onnx"
+          curl -fSL "${BASE_URL}/${ASR_TAG}/${VAD_FILE}" -o "${ASSETS_DIR}/${VAD_FILE}"
 
-          curl -fL "${BASE}/speech-enhancement-models/gtcrn_simple.onnx" \
-            -o app/src/main/assets/gtcrn/gtcrn_simple.onnx
+          # 3. GTCRN AI Denoiser
+          ENH_TAG="speech-enhancement-models"
+          GTCRN_FILE="gtcrn_simple.onnx"
+          curl -fSL "${BASE_URL}/${ENH_TAG}/${GTCRN_FILE}" -o "${ASSETS_DIR}/${GTCRN_FILE}"
 
-          curl -fL "${BASE}/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2" \
-            -o sense-voice.tar.bz2
-          mkdir -p sv_tmp
-          tar -xjf sense-voice.tar.bz2 -C sv_tmp
-          cp "$(find sv_tmp -name 'model.int8.onnx' | head -n 1)" app/src/main/assets/sense-voice/model.int8.onnx
-          cp "$(find sv_tmp -name 'tokens.txt' | head -n 1)" app/src/main/assets/sense-voice/tokens.txt
-          rm -rf sense-voice.tar.bz2 sv_tmp
+          # 4. SenseVoice Small int8
+          SV_NAME="sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
+          SV_TAR="${SV_NAME}.tar.bz2"
+          curl -fSL "${BASE_URL}/${ASR_TAG}/${SV_TAR}" -o "/tmp/dl_models/${SV_TAR}"
+          tar -xjf "/tmp/dl_models/${SV_TAR}" -C /tmp/dl_models
+          cp "/tmp/dl_models/${SV_NAME}/model.int8.onnx" "${ASSETS_DIR}/sensevoice/model.int8.onnx"
+          cp "/tmp/dl_models/${SV_NAME}/tokens.txt" "${ASSETS_DIR}/sensevoice/tokens.txt"
 
-          curl -fL "${BASE}/asr-models/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01.tar.bz2" \
-            -o reazonspeech.tar.bz2
-          mkdir -p rs_tmp
-          tar -xjf reazonspeech.tar.bz2 -C rs_tmp
+          # 5. ReazonSpeech v2.1 Zipformer
+          RZ_NAME="sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01"
+          RZ_TAR="${RZ_NAME}.tar.bz2"
+          curl -fSL "${BASE_URL}/${ASR_TAG}/${RZ_TAR}" -o "/tmp/dl_models/${RZ_TAR}"
+          tar -xjf "/tmp/dl_models/${RZ_TAR}" -C /tmp/dl_models
+          RZ_DIR="/tmp/dl_models/${RZ_NAME}"
+          cp "$(ls "${RZ_DIR}"/encoder*int8*.onnx | head -n 1)" "${ASSETS_DIR}/reazonspeech/encoder.int8.onnx"
+          cp "$(ls "${RZ_DIR}"/decoder*.onnx | grep -v int8 | head -n 1 || ls "${RZ_DIR}"/decoder*.onnx | head -n 1)" "${ASSETS_DIR}/reazonspeech/decoder.onnx"
+          cp "$(ls "${RZ_DIR}"/joiner*int8*.onnx | head -n 1)" "${ASSETS_DIR}/reazonspeech/joiner.int8.onnx"
+          cp "${RZ_DIR}/tokens.txt" "${ASSETS_DIR}/reazonspeech/tokens.txt"
 
-          ENC_FILE=$(find rs_tmp -name 'encoder*.int8.onnx' | head -n 1)
-          [ -z "$ENC_FILE" ] && ENC_FILE=$(find rs_tmp -name 'encoder*.onnx' | head -n 1)
-          cp "$ENC_FILE" app/src/main/assets/reazonspeech/encoder.int8.onnx
-
-          DEC_FILE=$(find rs_tmp -name 'decoder*.onnx' ! -name '*.int8.onnx' | head -n 1)
-          [ -z "$DEC_FILE" ] && DEC_FILE=$(find rs_tmp -name 'decoder*.int8.onnx' | head -n 1)
-          cp "$DEC_FILE" app/src/main/assets/reazonspeech/decoder.onnx
-
-          JOIN_FILE=$(find rs_tmp -name 'joiner*.int8.onnx' | head -n 1)
-          [ -z "$JOIN_FILE" ] && JOIN_FILE=$(find rs_tmp -name 'joiner*.onnx' | head -n 1)
-          cp "$JOIN_FILE" app/src/main/assets/reazonspeech/joiner.int8.onnx
-
-          cp "$(find rs_tmp -name 'tokens.txt' | head -n 1)" app/src/main/assets/reazonspeech/tokens.txt
-          rm -rf reazonspeech.tar.bz2 rs_tmp
-
-          ls -lh app/libs/ app/src/main/assets/vad/ app/src/main/assets/gtcrn/ app/src/main/assets/sense-voice/ app/src/main/assets/reazonspeech/
+          rm -rf /tmp/dl_models
+          ls -lh "$LIBS_DIR" "$ASSETS_DIR" "$ASSETS_DIR/sensevoice" "$ASSETS_DIR/reazonspeech"
 
       - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          cd "$PROJ_DIR"
-          gradle assembleDebug --no-daemon
+          set -euo pipefail
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "${GITHUB_WORKSPACE}/JPLiveSubtitle-v5.apk"
+          ls -lh "${GITHUB_WORKSPACE}/JPLiveSubtitle-v5.apk"
 
-      - name: Upload APK Artifact
+      - name: Upload APK Artifact backup
         uses: actions/upload-artifact@v4
         with:
-          name: JP-Live-Subtitle-v4-APK
-          path: work/**/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
+          name: JPLiveSubtitle-v5-apk
+          path: JPLiveSubtitle-v5.apk
+          retention-days: 14
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v5.0"
+          TITLE="JP Live Subtitle v5.0 (Offline Dual-ASR + Media Analyzer)"
+          NOTES="100% 離線日文轉繁中字幕 App v5.0（versionCode 6）。直接點擊下方 JPLiveSubtitle-v5.apk 即可於 Android 手機覆蓋安裝。"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" JPLiveSubtitle-v5.apk --clobber
+          else
+            gh release create "$TAG" JPLiveSubtitle-v5.apk \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
